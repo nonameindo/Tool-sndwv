@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Telephone Waveform Video Maker</title>
+    <style>
+        :root {
+            --primary: #00ff88;
+            --bg: #121212;
+            --card: #1e1e1e;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: var(--bg);
+            color: white;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 20px;
+            margin: 0;
+        }
+
+        .container {
+            max-width: 800px;
+            width: 100%;
+            background: var(--card);
+            padding: 30px;
+            border-radius: 15px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+            text-align: center;
+        }
+
+        h1 { margin-bottom: 20px; color: var(--primary); }
+
+        .controls {
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            margin-bottom: 20px;
+        }
+
+        input[type="file"] {
+            background: #333;
+            padding: 10px;
+            border-radius: 5px;
+            border: 1px dashed var(--primary);
+            cursor: pointer;
+        }
+
+        canvas {
+            width: 100%;
+            max-width: 640px;
+            aspect-ratio: 16 / 9;
+            background: black;
+            border-radius: 10px;
+            margin-top: 20px;
+            box-shadow: 0 0 20px rgba(0, 255, 136, 0.2);
+        }
+
+        .btn-group {
+            margin-top: 20px;
+            display: flex;
+            justify-content: center;
+            gap: 10px;
+        }
+
+        button {
+            padding: 12px 25px;
+            border: none;
+            border-radius: 5px;
+            font-weight: bold;
+            cursor: pointer;
+            transition: 0.3s;
+        }
+
+        #recordBtn { background: var(--primary); color: #000; }
+        #recordBtn:disabled { background: #555; cursor: not-allowed; }
+        
+        #status {
+            margin-top: 15px;
+            font-style: italic;
+            color: #aaa;
+        }
+
+        .logo-preview {
+            font-size: 50px;
+            margin-bottom: 10px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>📞 Audio Visualizer Transmisi</h1>
+    <p>Upload file audio (MP3/WAV) untuk membuat video waveform bergaya telepon.</p>
+
+    <div class="controls">
+        <label>Pilih File Audio:</label>
+        <input type="file" id="audioInput" accept="audio/*">
+    </div>
+
+    <canvas id="visualizerCanvas" width="1280" height="720"></canvas>
+
+    <div id="status">Siap digunakan.</div>
+
+    <div class="btn-group">
+        <button id="recordBtn" disabled>Mulai Render & Download</button>
+    </div>
+</div>
+
+<script>
+    const audioInput = document.getElementById('audioInput');
+    const canvas = document.getElementById('visualizerCanvas');
+    const ctx = canvas.getContext('2d');
+    const recordBtn = document.getElementById('recordBtn');
+    const status = document.getElementById('status');
+
+    let audioCtx, analyser, source, audioBuffer;
+    let isRecording = false;
+
+    // Drawing settings
+    const waveColor = '#00ff88';
+    const logoColor = '#ffffff';
+
+    audioInput.addEventListener('change', async (e) => {
+        const file = e.target.files[0];
+        if (file) {
+            status.innerText = "Memuat audio...";
+            const arrayBuffer = await file.arrayBuffer();
+            audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+            
+            recordBtn.disabled = false;
+            status.innerText = "Audio siap. Klik tombol untuk render video.";
+            drawStatic();
+        }
+    });
+
+    function drawStatic() {
+        // Gambar tampilan awal (Placeholder)
+        ctx.fillStyle = "#000";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        drawLogo();
+        ctx.strokeStyle = waveColor;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(0, canvas.height / 1.5);
+        ctx.lineTo(canvas.width, canvas.height / 1.5);
+        ctx.stroke();
+    }
+
+    function drawLogo() {
+        // Icon Telepon Sederhana (Vector-style)
+        ctx.fillStyle = logoColor;
+        ctx.font = "bold 80px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText("📞", canvas.width / 2, canvas.height / 2 - 50);
+        
+        ctx.font = "24px Arial";
+        ctx.fillText("INCOMING CALL...", canvas.width / 2, canvas.height / 2 + 20);
+    }
+
+    recordBtn.addEventListener('click', async () => {
+        status.innerText = "Sedang merekam... Harap tunggu sampai audio selesai.";
+        recordBtn.disabled = true;
+
+        const stream = canvas.captureStream(60); // 60 FPS
+        
+        // Setup Audio Node untuk rekaman
+        analyser = audioCtx.createAnalyser();
+        const dest = audioCtx.createMediaStreamDestination();
+        const sourceNode = audioCtx.createBufferSource();
+        sourceNode.buffer = audioBuffer;
+        
+        sourceNode.connect(analyser);
+        analyser.connect(audioCtx.destination); // Play ke speaker
+        sourceNode.connect(dest); // Kirim ke rekaman
+
+        // Gabungkan stream canvas dan audio
+        const combinedStream = new MediaStream([
+            ...stream.getVideoTracks(),
+            ...dest.stream.getAudioTracks()
+        ]);
+
+        const recorder = new MediaRecorder(combinedStream, {
+            mimeType: 'video/webm;codecs=vp9',
+            videoBitsPerSecond: 5000000 // High quality 5Mbps
+        });
+
+        const chunks = [];
+        recorder.ondataavailable = e => chunks.push(e.data);
+        recorder.onstop = () => {
+            const blob = new Blob(chunks, { type: 'video/mp4' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'telephone-waveform.mp4';
+            a.click();
+            status.innerText = "Download selesai!";
+            recordBtn.disabled = false;
+        };
+
+        // Mulai visualisasi dan rekaman
+        analyser.fftSize = 256;
+        const bufferLength = analyser.frequencyBinCount;
+        const dataArray = new Uint8Array(bufferLength);
+
+        recorder.start();
+        sourceNode.start();
+
+        function renderFrame() {
+            if (sourceNode.playbackState === 3 || sourceNode.onended === true) return; // logic end
+
+            analyser.getByteFrequencyData(dataArray);
+
+            // Background
+            ctx.fillStyle = '#0a0a0a';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            drawLogo();
+
+            // Draw Waveform
+            const barWidth = (canvas.width / bufferLength) * 2.5;
+            let barHeight;
+            let x = 0;
+
+            for (let i = 0; i < bufferLength; i++) {
+                barHeight = dataArray[i] * 1.5;
+                
+                // Warna gradient neon
+                ctx.fillStyle = `rgb(0, 255, ${dataArray[i]})`;
+                
+                // Gambar bar simetris (atas bawah)
+                ctx.fillRect(x, (canvas.height / 1.5) - barHeight / 2, barWidth - 2, barHeight);
+
+                x += barWidth;
+            }
+
+            if (isRecording) {
+                requestAnimationFrame(renderFrame);
+            }
+        }
+
+        isRecording = true;
+        renderFrame();
+
+        sourceNode.onended = () => {
+            isRecording = false;
+            recorder.stop();
+        };
+    });
+
+    // Inisialisasi tampilan
+    drawStatic();
+</script>
+
+</body>
+</html>
